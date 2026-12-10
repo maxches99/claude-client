@@ -8,6 +8,7 @@ struct SessionListView: View {
     let scope: Scope
     @Environment(AppModel.self) private var model
     @State private var showNewSession = false
+    @State private var showNewChat = false
     @State private var showSettings = false
     @State private var showSimulator = false
     @State private var showAddMac = false
@@ -314,6 +315,7 @@ struct SessionListView: View {
         .sheet(isPresented: $showNewSession) {
             NewSessionView(initialCwd: newSessionCwd)
         }
+        .sheet(isPresented: $showNewChat) { NewChatView() }
         .sheet(isPresented: $showSettings) {
             SettingsView()
         }
@@ -356,22 +358,11 @@ struct SessionListView: View {
         UserDefaults.standard.set(Array(set), forKey: collapsedKey)
     }
 
-    /// One tap starts a chat; with Codex around, the agent is picked from a menu.
+    /// Choose an available agent and model before starting a chat.
     @ViewBuilder
     private var newChatRow: some View {
-        Group {
-            if model.hasBothAgents {
-                Menu {
-                    Button("Chat with Claude") { model.rememberAgent(.claude); model.startChat(.claude) }
-                    Button("Chat with Codex") { model.rememberAgent(.codex); model.startChat(.codex) }
-                } label: {
-                    newRowLabel("New chat", systemImage: "bubble.left.and.bubble.right")
-                }
-            } else {
-                Button { model.startChat(model.defaultAgent) } label: {
-                    newRowLabel("New chat", systemImage: "bubble.left.and.bubble.right")
-                }
-            }
+        Button { showNewChat = true } label: {
+            newRowLabel("New chat", systemImage: "bubble.left.and.bubble.right")
         }
         .disabled(!model.isConnected)
         .listRowBackground(CDS.surface0)

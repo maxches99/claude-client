@@ -282,7 +282,7 @@ struct MacSidebar: View {
     private var header: some View {
         HStack(spacing: 8) {
             Button {
-                if isChats { model.startChat(model.defaultAgent) } else { newSessionCwd = nil; showNewSession = true }
+                if isChats { ui.sheet = .newChat } else { newSessionCwd = nil; showNewSession = true }
             } label: {
                 Image(systemName: "square.and.pencil").font(.system(size: 13, weight: .medium)).frame(width: 26, height: 24)
                     .contentShape(Rectangle())

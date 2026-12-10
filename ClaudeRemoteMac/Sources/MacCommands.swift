@@ -36,11 +36,11 @@ struct MacCommands: Commands {
                 .disabled(!model.isConnected)
             Button("Fan-out…") { ui.sheet = .fanOut }
                 .disabled(!model.isConnected)
-            Button("New Chat") { ui.tab(.chats); model.startChat(.claude) }
+            Button("New Chat…") { ui.tab(.chats); ui.sheet = .newChat }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
                 .disabled(!model.isConnected || !model.supportsChats)
             if model.hasCodex {
-                Button("New Codex Chat") { ui.tab(.chats); model.startChat(.codex) }
+                Button("New Codex Chat…") { ui.tab(.chats); ui.sheet = .newCodexChat }
                     .keyboardShortcut("n", modifiers: [.command, .option])
                     .disabled(!model.isConnected || !model.supportsChats)
             }
