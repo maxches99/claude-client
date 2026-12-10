@@ -201,6 +201,7 @@ extension AgentKind {
         switch self {
         case .claude: return CDS.agentClaude
         case .codex: return CDS.agentCodex
+        case .zcode: return .purple
         }
     }
 }

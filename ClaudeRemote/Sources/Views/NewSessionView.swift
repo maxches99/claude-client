@@ -43,7 +43,7 @@ struct NewSessionView: View {
                 if model.hasBothAgents {
                     Section {
                         Picker("Agent", selection: $agent) {
-                            ForEach(AgentKind.allCases, id: \.self) { Text($0.label).tag($0) }
+                            ForEach([AgentKind.claude, .codex], id: \.self) { Text($0.label).tag($0) }
                         }
                         .pickerStyle(.segmented)
                     }
@@ -84,6 +84,7 @@ struct NewSessionView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Start") {
                         let path = isCustom ? customPath.trimmingCharacters(in: .whitespaces) : cwd
+                        model.rememberAgent(agent)
                         model.create(options(cwd: path))
                         dismiss()
                     }
@@ -92,7 +93,7 @@ struct NewSessionView: View {
             }
             .onAppear {
                 // Default to the most recent project once; "Custom path…" must survive coming back from the picker.
-                if !model.hasBothAgents { agent = model.defaultAgent }
+                agent = model.defaultAgent
                 if cwd.isEmpty, let initialCwd, !initialCwd.isEmpty { cwd = initialCwd }
                 if cwd.isEmpty, let first = model.projects.first { cwd = first.path }
                 if model.projects.isEmpty { model.refresh() }
@@ -125,6 +126,8 @@ struct NewSessionView: View {
                     : "Not a project in the Codex app — the thread won't appear in its sidebar. Folders marked with the Mac icon are."
             }
             return "Shows up in the Codex app on the Mac under this project."
+        case .zcode:
+            return nil
         }
     }
 
@@ -137,6 +140,8 @@ struct NewSessionView: View {
         case .codex:
             return NewSessionOptions(cwd: cwd, model: codexModelId.isEmpty ? nil : codexModelId, permissionMode: approvalPolicy.rawValue,
                                      effort: codexEffort.isEmpty ? nil : codexEffort, agent: .codex, sandbox: sandbox.rawValue)
+        case .zcode:
+            return NewSessionOptions(cwd: cwd, agent: .zcode)
         }
     }
 

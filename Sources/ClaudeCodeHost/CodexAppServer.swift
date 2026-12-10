@@ -299,7 +299,7 @@ public final class CodexAppServer: @unchecked Sendable {
     public func initialize(clientName: String, clientVersion: String) async throws -> JSONValue {
         let result = try await request("initialize", .object([
             "clientInfo": .object(["name": .string(clientName), "title": "ClaudeRemote", "version": .string(clientVersion)]),
-            "capabilities": .object(["optOutNotificationMethods": .array([
+            "capabilities": .object(["experimentalApi": true, "optOutNotificationMethods": .array([
                 "fuzzyFileSearch/sessionUpdated", "fuzzyFileSearch/sessionCompleted", "account/rateLimits/updated",
             ])]),
         ]))

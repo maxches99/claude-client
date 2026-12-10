@@ -43,8 +43,16 @@ final class AppModel {
     var hasClaude: Bool { host?.claudeInstalled ?? true }
     /// Both agents on the Mac: pickers offer the choice, otherwise there is nothing to pick.
     var hasBothAgents: Bool { hasClaude && hasCodex }
-    /// What a new session, chat or task runs when there is no choice to make.
-    var defaultAgent: AgentKind { hasClaude || !hasCodex ? .claude : .codex }
+    /// Keep the user's last choice when both agents are available, falling back to an installed one.
+    var defaultAgent: AgentKind {
+        if hasBothAgents, UserDefaults.standard.string(forKey: "ccremote.preferredAgent") == AgentKind.codex.rawValue { return .codex }
+        return hasClaude || !hasCodex ? .claude : .codex
+    }
+    func rememberAgent(_ agent: AgentKind) {
+        if agent == .claude || agent == .codex {
+            UserDefaults.standard.set(agent.rawValue, forKey: "ccremote.preferredAgent")
+        }
+    }
     /// The agent a shortcut asked for, or the one the Mac has when it lacks that one.
     func resolvedAgent(_ asked: AgentKind) -> AgentKind {
         switch asked {
@@ -1104,6 +1112,7 @@ final class AppModel {
             return
         case .welcome(let host):
             hostByMac[macId] = host
+            if host.protocolVersion >= 13 { connections[macId]?.send(.clientInfo(protocolVersion: ClaudeRemoteCore.protocolVersion)) }
             // The host says how it is reached through the relay: keep the pairing current by itself.
             if let route = host.relay, macs.first(where: { $0.id == macId }).map({ $0.relayURL != route.url || $0.room != route.room }) == true {
                 updateMac(macId) { $0.relayURL = route.url; $0.room = route.room }

@@ -241,6 +241,8 @@ extension SessionManager {
             try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
             let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-").prefix(19)
             file = dir + "/rollout-\(stamp)-\(sessionId).jsonl"
+        case .zcode:
+            throw GitError.refused("Importing ZCode sessions is not supported.")
         }
         guard !FileManager.default.fileExists(atPath: file) else { throw GitError.refused("That session is already on this host.") }
         try Data(text.utf8).write(to: URL(fileURLWithPath: file))

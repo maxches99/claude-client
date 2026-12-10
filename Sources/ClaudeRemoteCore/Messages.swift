@@ -6,6 +6,10 @@ public enum ClientMessage: Codable, Sendable {
     /// human-readable device name and `deviceId` a stable per-device id — both optional, shown on
     /// the Mac as "paired with …".
     case hello(token: String, client: String, device: String? = nil, deviceId: String? = nil)
+    /// This build's wire version (the number `HostInfo.protocolVersion` carries on the host), sent
+    /// once after `hello` to a host at protocol 13 or later. The host leaves out what an older phone
+    /// could not decode — a ZCode session would take the whole session list down with it.
+    case clientInfo(protocolVersion: Int)
     case listSessions
     case listProjects
     /// Attach to a session: resumes it under the daemon if needed, or tails it when it is open in desktop.

@@ -6,19 +6,50 @@ import Foundation
 /// 6: pull requests from tasks, branch review, cloning into the workspace, duels, the scheduled digest.
 /// 11: tasks that repeat on weekdays or every N hours, pause / skip the next run, run history.
 /// 12: Claude Desktop's site prompt, its browser and sidebar layout; trust grants; a browser for phone sessions.
-public let protocolVersion = 12
+/// 13: ZCode sessions, listed and followed from ZCode's own session store; `HostInfo.zcode`.
+public let protocolVersion = 13
 
-/// Which coding agent runs a session. Claude Code is the default everywhere a field is missing,
-/// so messages from an older build still decode.
+/// Which coding agent runs a session. Claude is the default everywhere a field is missing or
+/// names an agent this build does not know, so messages from an older build — or a newer host —
+/// still decode.
 public enum AgentKind: String, Codable, CaseIterable, Sendable {
     case claude
     case codex
+    case zcode
 
     public var label: String {
         switch self {
         case .claude: return "Claude"
         case .codex: return "Codex"
+        case .zcode: return "ZCode"
         }
+    }
+
+    public init(from decoder: Decoder) throws {
+        let raw = try? decoder.singleValueContainer().decode(String.self)
+        self = raw.flatMap(AgentKind.init(rawValue:)) ?? .claude
+    }
+}
+
+/// ZCode on the Mac, when its CLI was found (bundled with the ZCode app, or on `PATH`).
+public struct ZCodeInfo: Codable, Equatable, Sendable {
+    public var path: String
+    public var version: String?
+    /// Best effort: ZCode's credential file holds a login. The tokens in it are sealed by the desktop
+    /// app, so whether they still work is not something another process can see.
+    public var loggedIn: Bool?
+    /// Whether the host can run ZCode sessions of its own — start, prompt, approve. The ZCode CLI
+    /// leaves its login to the desktop app, so a host without a way to unseal it can only follow
+    /// sessions: `false`. Absent from hosts that do not say.
+    public var canDrive: Bool?
+
+    public var drivable: Bool { canDrive ?? false }
+
+    public init(path: String, version: String?, loggedIn: Bool?, canDrive: Bool? = nil) {
+        self.path = path
+        self.version = version
+        self.loggedIn = loggedIn
+        self.canDrive = canDrive
     }
 }
 
@@ -77,6 +108,8 @@ public struct HostInfo: Codable, Equatable, Sendable {
     public var permissionHook: Bool?
     /// Browsers a phone session can be given here (protocol 12); nil from older hosts.
     public var browsers: [SessionBrowser]?
+    /// ZCode is on this Mac: its sessions are listed and followed (protocol 13). Nil without it.
+    public var zcode: ZCodeInfo?
 
     /// Claude sessions can be started here.
     public var claudeInstalled: Bool { hasClaude ?? true }
@@ -85,7 +118,7 @@ public struct HostInfo: Codable, Equatable, Sendable {
                 protocolVersion: Int = ClaudeRemoteCore.protocolVersion, codex: CodexInfo? = nil, livePush: Bool? = nil,
                 canShare: Bool? = nil, workspaceRoot: String? = nil, hasGitHubCLI: Bool? = nil,
                 hasClaude: Bool? = nil, mirrorsToDesktopApps: Bool? = nil, relay: RelayRoute? = nil,
-                appVersion: String? = nil, canUpdate: Bool? = nil) {
+                appVersion: String? = nil, canUpdate: Bool? = nil, zcode: ZCodeInfo? = nil) {
         self.hostName = hostName
         self.daemonVersion = daemonVersion
         self.cliVersion = cliVersion
@@ -102,6 +135,7 @@ public struct HostInfo: Codable, Equatable, Sendable {
         self.relay = relay
         self.appVersion = appVersion
         self.canUpdate = canUpdate
+        self.zcode = zcode
         self.me = nil
     }
 }
@@ -156,7 +190,7 @@ public enum SessionStatus: String, Codable, Sendable {
 }
 
 public struct SessionSummary: Codable, Equatable, Identifiable, Sendable {
-    public var id: String            // Claude session id (UUID string)
+    public var id: String            // Claude session id (UUID string); ZCode: `sess_…`
     public var title: String
     public var cwd: String
     public var updatedAt: Date
@@ -204,6 +238,7 @@ public struct SessionSummary: Codable, Equatable, Identifiable, Sendable {
         case "cli": return "Terminal"
         case "sdk-cli", "sdk-ts", "sdk-py": return "SDK"
         case "codex-app": return "Codex app"
+        case "zcode-app": return "ZCode"
         default: return "External"
         }
     }

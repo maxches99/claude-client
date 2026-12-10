@@ -817,11 +817,11 @@ struct ComposerDock: View {
 
     // Attachments work on every session: hosted sessions get inline images, while desktop / watched
     // sessions receive all files (images included) staged to disk on the Mac and referenced by path.
-    private var canAttach: Bool { model.isConnected }
+    private var canAttach: Bool { model.isConnected && agent != .zcode }
     private var hasAttachments: Bool { !files.isEmpty || !macFiles.isEmpty }
     /// Offline too: what is written then waits in the outbox and goes out when the Mac is back.
     private var canSend: Bool {
-        !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || hasAttachments
+        agent != .zcode && (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || hasAttachments)
     }
 
     var body: some View {
@@ -867,7 +867,11 @@ struct ComposerDock: View {
                 }
             }
             suggestionsPanel
-            composer
+            if agent == .zcode {
+                Text("ZCode session · read-only").font(CDS.caption).foregroundStyle(CDS.textSecondary)
+            } else {
+                composer
+            }
         }
         .padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 8)
         .background(CDS.surface0)

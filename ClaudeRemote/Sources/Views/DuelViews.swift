@@ -307,7 +307,7 @@ struct DuelEditor: View {
                 }
                 Section {
                     Picker("Judge", selection: $judge) {
-                        ForEach(AgentKind.allCases.filter { $0 == .claude ? model.hasClaude : model.hasCodex }, id: \.self) { Text($0.label).tag($0) }
+                        ForEach([AgentKind.claude, .codex].filter { $0 == .claude ? model.hasClaude : model.hasCodex }, id: \.self) { Text($0.label).tag($0) }
                     }
                     .pickerStyle(.segmented)
                 } header: { Text("Who compares them") } footer: {
@@ -361,6 +361,8 @@ struct ContestantDraft: Equatable {
         case .codex:
             let name = models.first { $0.id == model }?.label ?? (model.isEmpty ? "Codex" : model)
             return effort.isEmpty ? name : "\(name) · \(effort)"
+        case .zcode:
+            return "ZCode"
         }
     }
 
@@ -381,7 +383,7 @@ struct ContestantPicker: View {
             Text(title).font(CDS.captionMedium).foregroundStyle(CDS.textMuted)
             if model.hasBothAgents {
                 Picker("Agent", selection: $draft.agent) {
-                    ForEach(AgentKind.allCases, id: \.self) { Text($0.label).tag($0) }
+                    ForEach([AgentKind.claude, .codex], id: \.self) { Text($0.label).tag($0) }
                 }
                 .pickerStyle(.segmented)
             }

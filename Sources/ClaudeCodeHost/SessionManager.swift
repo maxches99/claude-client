@@ -128,6 +128,15 @@ public actor SessionManager {
     /// CLI processes this host started itself, which the live-session registry must not list as Desktop sessions.
     var ownPids: Set<Int32> { Set(hosted.values.compactMap { $0.process?.pid }).union(suggesterPids) }
     private var watchedCodex: [String: WatchedCodex] = [:]
+    private final class WatchedZCode {
+        var state: SessionState
+        var translator = ZCodeTranslator()
+        var history: [JSONValue] = []
+        var signatures: [String: String] = [:]
+        var poller: DispatchSourceTimer?
+        init(state: SessionState) { self.state = state }
+    }
+    private var watchedZCode: [String: WatchedZCode] = [:]
     /// Codex threads someone else has open right now, refreshed with the session list.
     private var codexOpenElsewhere: Set<String> = []
     private var cachedCliVersion: String?
@@ -354,6 +363,7 @@ public actor SessionManager {
                         appVersion: hostAppVersion, canUpdate: hostCanUpdate)
         #if os(macOS)
         info.permissionHook = ClaudeHooks.isInstalled()
+        if ZCodeStore().available { info.zcode = ZCodeInfo(path: "/Applications/ZCode.app", version: nil, loggedIn: nil, canDrive: false) }
         #endif
         if cli.isInstalled { info.browsers = SessionManager.availableBrowsers() }
         return info
@@ -420,6 +430,8 @@ public actor SessionManager {
         case .codex:
             guard let codex else { throw CodexBackend.BackendError.notInstalled }
             return try await codex.listModels()
+        case .zcode:
+            throw ManagerError.spawnFailed("ZCode sessions are read-only")
         }
     }
 
@@ -489,6 +501,7 @@ public actor SessionManager {
                                          entrypoint: elsewhere ? "codex-app" : nil, agent: .codex, kind: SessionManager.kind(cwd: t.cwd)))
             seen.insert(t.id)
         }
+        result.append(contentsOf: ZCodeStore().sessions().filter { !seen.contains($0.id) })
         return result.sorted { $0.updatedAt > $1.updatedAt }
     }
 
@@ -496,6 +509,24 @@ public actor SessionManager {
 
     /// Attach the caller to a session. Sends `history` + `state` to `reply`; subsequent traffic is broadcast.
     public func open(sessionId: String, since: Int? = nil, reply: Sender) async throws {
+        if let summary = ZCodeStore().sessions().first(where: { $0.id == sessionId }) {
+            if let w = watchedZCode[sessionId] {
+                reply(.history(sessionId: sessionId, entries: w.history))
+                reply(.state(state: w.state))
+                return
+            }
+            let w = WatchedZCode(state: SessionState(id: sessionId, origin: .desktop, status: .idle, cwd: summary.cwd, agent: .zcode))
+            watchedZCode[sessionId] = w
+            updateZCode(sessionId: sessionId, broadcastChanges: false)
+            reply(.history(sessionId: sessionId, entries: w.history))
+            reply(.state(state: w.state))
+            let timer = DispatchSource.makeTimerSource(queue: DispatchQueue.global(qos: .utility))
+            timer.schedule(deadline: .now() + 3, repeating: 3)
+            timer.setEventHandler { [weak self] in Task { await self?.updateZCode(sessionId: sessionId, broadcastChanges: true) } }
+            w.poller = timer
+            timer.resume()
+            return
+        }
         // A reconnecting phone that still holds the transcript only needs the gap.
         if let since, let state = hosted[sessionId]?.state ?? watched[sessionId]?.state ?? watchedCodex[sessionId]?.state,
            let missed = catchUp(sessionId: sessionId, since: since) {
@@ -596,6 +627,7 @@ public actor SessionManager {
     }
 
     public func create(_ options: NewSessionOptions, owner: String? = nil) async throws -> SessionState {
+        if options.agent == .zcode { throw ManagerError.notDrivable("ZCode sessions are read-only.") }
         var options = options
         // A quick chat from a phone that asked for Claude (or an older app that always does) goes to
         // Codex on a Mac without the Claude CLI; a work session has Claude-only settings, so it is refused.
@@ -741,6 +773,7 @@ public actor SessionManager {
     // MARK: driving
 
     public func prompt(sessionId: String, text: String, images: [InlineImage] = [], attachments: [Attachment]? = nil, resumed: Bool = false) async throws {
+        if watchedZCode[sessionId] != nil { throw ManagerError.notDrivable("ZCode sessions are read-only.") }
         var text = text
         var images = images
         if let attachments, !attachments.isEmpty {
@@ -904,7 +937,7 @@ public actor SessionManager {
             waiter.resume(returning: SessionManager.decision(allow: allow, input: original, updatedInput: updatedInput, suggestions: request.suggestions,
                                                              remember: remember, message: message, echoInput: true))
         } else if let codex {
-            await codex.decide(requestId: requestId, allow: allow)
+            await codex.decide(requestId: requestId, allow: allow, updatedInput: updatedInput)
         }
         h.state.pendingPermissions.removeAll { $0.id == requestId }
         broadcast(.permissionResolved(sessionId: sessionId, requestId: requestId))
@@ -1040,6 +1073,7 @@ public actor SessionManager {
     }
 
     public func close(sessionId: String) async {
+        watchedZCode.removeValue(forKey: sessionId)?.poller?.cancel()
         if let h = hosted[sessionId] {
             for (_, waiter) in h.waiters { waiter.resume(returning: nil) }
             h.waiters.removeAll()
@@ -1067,6 +1101,24 @@ public actor SessionManager {
     }
 
     // MARK: Codex sessions open in the Codex app
+
+    private func updateZCode(sessionId: String, broadcastChanges: Bool) {
+        guard let w = watchedZCode[sessionId] else { return }
+        for message in ZCodeStore().messages(id: sessionId) {
+            let signature = message.data.serializedString() + message.parts.map { $0.serializedString() }.joined()
+            guard w.signatures[message.id] != signature else { continue }
+            w.signatures[message.id] = signature
+            for event in w.translator.apply(message) {
+                w.history.append(event)
+                if broadcastChanges { emit(sessionId: sessionId, payload: event) }
+            }
+        }
+        let status: SessionStatus = w.translator.isRunning ? .running : .idle
+        if w.state.status != status {
+            w.state.status = status
+            if broadcastChanges { broadcast(.state(state: w.state)) }
+        }
+    }
 
     /// Follows a Codex thread we do not own: `thread/read` sees what the other process has written,
     /// so polling it and sending what changed mirrors the session onto the phone.

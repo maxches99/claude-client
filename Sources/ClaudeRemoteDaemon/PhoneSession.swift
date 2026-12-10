@@ -81,8 +81,14 @@ final class PhoneSession: @unchecked Sendable {
     }
     private var _commandRuns: Set<String> = []
     private let runsLock = NSLock()
+    private let versionLock = NSLock()
+    private var clientVersion = 0
 
     func send(_ message: ServerMessage) {
+        var message = message
+        if case .sessions(let items) = message, versionLock.withLock({ clientVersion < 13 }) {
+            message = .sessions(items: items.filter { $0.agent != .zcode })
+        }
         guard let text = try? ProtocolCoding.encode(message) else { return }
         channel.send(text: text)
     }
@@ -182,7 +188,7 @@ final class PhoneSession: @unchecked Sendable {
             return await manager.canAccess(sessionId, user: user) ? nil : "That session belongs to someone else on this host."
         }
         switch message {
-        case .hello, .ping, .listSessions, .listProjects, .listModels, .listTasks, .setTaskSettings, .listEvents,
+        case .hello, .clientInfo, .ping, .listSessions, .listProjects, .listModels, .listTasks, .setTaskSettings, .listEvents,
              .exportSession, .setOwnClaudeToken, .listUsers, .writeFile:
             return nil
         case .create(let options):
@@ -214,6 +220,9 @@ final class PhoneSession: @unchecked Sendable {
             switch message {
             case .hello:
                 break
+            case .clientInfo(let version):
+                versionLock.withLock { clientVersion = version }
+                send(.sessions(items: await manager.sessions(for: userId)))
             case .ping:
                 send(.pong)
             case .listSessions:

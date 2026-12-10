@@ -28,6 +28,7 @@ public struct CodexCLI: Sendable {
         #if os(macOS)
         for app in ["/Applications/Codex.app", home + "/Applications/Codex.app", "/Applications/ChatGPT.app", home + "/Applications/ChatGPT.app"] {
             candidates.append(app + "/Contents/Resources/codex")
+            candidates.append(app + "/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex")
         }
         #endif
         candidates += ClaudeCLI.pathCandidates(named: "codex", environment: environment)

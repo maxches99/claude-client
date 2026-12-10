@@ -68,7 +68,7 @@ public actor CodexBackend {
         case exited(error: String)
     }
 
-    private struct PendingApproval {
+    struct PendingApproval {
         let rpcId: JSONValue
         let method: String
         let params: JSONValue
@@ -388,17 +388,21 @@ public actor CodexBackend {
     // MARK: approvals
 
     /// Answers a pending approval. `allow == nil` = cancelled (treated as decline).
-    public func decide(requestId: String, allow: Bool?) {
+    public func decide(requestId: String, allow: Bool?, updatedInput: JSONValue? = nil) {
         guard let pending = pendingApprovals.removeValue(forKey: requestId) else { return }
-        server?.respond(id: pending.rpcId, result: Self.reply(for: pending, allow: allow ?? false))
+        server?.respond(id: pending.rpcId, result: Self.reply(for: pending, allow: allow ?? false, updatedInput: updatedInput))
     }
 
-    private static func reply(for pending: PendingApproval, allow: Bool) -> JSONValue {
+    static func reply(for pending: PendingApproval, allow: Bool, updatedInput: JSONValue? = nil) -> JSONValue {
         switch pending.method {
         case "item/commandExecution/requestApproval", "item/fileChange/requestApproval":
             return .object(["decision": allow ? "accept" : "decline"])
         case "item/permissions/requestApproval":
             return .object(["permissions": allow ? (pending.params["permissions"] ?? .object([:])) : .object([:]), "scope": "turn"])
+        case "item/tool/requestUserInput":
+            return CodexInteractions.questionReply(pending.params, updatedInput: updatedInput, allow: allow)
+        case "mcpServer/elicitation/request":
+            return CodexInteractions.formReply(pending.params, updatedInput: updatedInput, allow: allow)
         default:
             return .object([:])
         }
@@ -413,10 +417,21 @@ public actor CodexBackend {
             let changes = params["itemId"]?.string.flatMap { fileChanges[$0] }
             onEvent?(.approval(threadId: threadId, request: Self.permissionRequest(id: requestId, threadId: threadId, method: method, params: params, changes: changes)))
             return nil   // answered later through `decide`
-        case "item/tool/requestUserInput":
-            return .object(["answers": .object([:])])
-        case "mcpServer/elicitation/request":
-            return .object(["action": "decline"])
+        case "item/tool/requestUserInput", "mcpServer/elicitation/request":
+            guard let threadId = params["threadId"]?.string else {
+                return method == "item/tool/requestUserInput" ? .object(["answers": .object([:])]) : .object(["action": "decline"])
+            }
+            let input = method == "item/tool/requestUserInput" ? CodexInteractions.questionInput(params) : CodexInteractions.formInput(params)
+            guard let input else {
+                log("[codex] unsupported question or MCP elicitation form")
+                return method == "item/tool/requestUserInput" ? .object(["answers": .object([:])]) : .object(["action": "decline"])
+            }
+            let requestId = Self.requestKey(id)
+            pendingApprovals[requestId] = PendingApproval(rpcId: id, method: method, params: params)
+            let request = PermissionRequest(id: requestId, sessionId: threadId, toolName: AskUserQuestion.toolName, input: input,
+                                            description: params["message"]?.string, toolUseId: params["itemId"]?.string)
+            onEvent?(.approval(threadId: threadId, request: request))
+            return nil
         case "execCommandApproval", "applyPatchApproval":
             return .object(["decision": "denied"])
         default:

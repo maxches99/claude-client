@@ -19,6 +19,7 @@ struct QuestionCard: View {
     @State private var step = 0
     @State private var showOther: Set<String> = []
     @State private var showNotes: Set<String> = []
+    @State private var jsonText = "{}"
     @FocusState private var otherFocused: String?
 
     private var questions: [AskUserQuestion.Question] { AskUserQuestion.questions(in: request.input) }
@@ -30,13 +31,20 @@ struct QuestionCard: View {
         if !typed.isEmpty { labels.append(typed) }
         return labels
     }
-    private func isAnswered(_ q: AskUserQuestion.Question) -> Bool { !answer(for: q).isEmpty }
+    private func isAnswered(_ q: AskUserQuestion.Question) -> Bool { AskUserQuestion.valid(answer(for: q), for: q) }
     private var allAnswered: Bool { questions.allSatisfy(isAnswered) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             header
-            if compact {
+            if let raw = request.input["url"]?.string, let url = URL(string: raw),
+               ["https", "http"].contains(url.scheme?.lowercased() ?? "") {
+                Link("Open link", destination: url).font(CDS.bodyMedium)
+                Text(raw).font(CDS.caption).foregroundStyle(CDS.textSecondary).textSelection(.enabled)
+            }
+            if request.input["codexMcpJSON"]?.bool == true {
+                advancedForm
+            } else if compact {
                 if questions.indices.contains(step) { questionView(questions[step]) }
                 compactFooter
             } else {
@@ -44,12 +52,35 @@ struct QuestionCard: View {
                     questionView(q)
                     if q.id != questions.last?.id { Divider().overlay(CDS.border) }
                 }
+                actionBar
             }
         }
         .padding(compact ? 10 : 0)
         .background(compact ? CDS.surface2 : .clear, in: RoundedRectangle(cornerRadius: CDS.radiusComposer))
         .overlay {
             if compact { RoundedRectangle(cornerRadius: CDS.radiusComposer).strokeBorder(CDS.accent.opacity(0.5)) }
+        }
+    }
+
+    private var advancedForm: some View {
+        let parsed = try? JSONValue.parse(jsonText)
+        let error = parsed.map { MCPFormValidator.validate($0, schema: request.input["schema"] ?? .null) } ?? "Enter valid JSON."
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("Form schema").font(CDS.bodyMedium)
+            Text((request.input["schema"] ?? .null).prettyPrinted()).font(CDS.codeSmall).textSelection(.enabled)
+            Text("Response (JSON)").font(CDS.bodyMedium)
+            TextEditor(text: $jsonText).font(CDS.codeSmall).frame(minHeight: 150)
+            if let error { Text(error).font(CDS.caption).foregroundStyle(CDS.textSecondary) }
+            HStack {
+                Button("Decline") { model.decide(request, allow: false); onDone?() }
+                    .buttonStyle(CDSButtonStyle(variant: .secondary, fullWidth: true))
+                Button("Send") {
+                    if let parsed { model.decide(request, allow: true, updatedInput: .object(["content": parsed])); onDone?() }
+                }
+                .buttonStyle(CDSButtonStyle(variant: .primary, fullWidth: true))
+                .disabled(error != nil)
+                .opacity(error == nil ? 1 : 0.45)
+            }
         }
     }
 
@@ -85,6 +116,7 @@ struct QuestionCard: View {
                 Text(q.header.uppercased()).font(.caption2.weight(.semibold)).foregroundStyle(CDS.textMuted).tracking(0.5)
             }
             Text(q.question).font(CDS.body).foregroundStyle(CDS.textPrimary).fixedSize(horizontal: false, vertical: true)
+            if !q.required { Text("Optional").font(CDS.caption).foregroundStyle(CDS.textMuted) }
             FlowLayout(spacing: 6) {
                 ForEach(q.options) { option in
                     OptionChip(label: option.label, description: option.description,
@@ -92,6 +124,7 @@ struct QuestionCard: View {
                         toggle(option.label, in: q)
                     }
                 }
+                if q.options.isEmpty || q.schema == nil {
                 OptionChip(label: "Other…", description: "", selected: showOther.contains(q.question), dashed: true) {
                     if showOther.contains(q.question) {
                         showOther.remove(q.question); other[q.question] = ""
@@ -99,9 +132,16 @@ struct QuestionCard: View {
                         showOther.insert(q.question); otherFocused = q.question
                     }
                 }
+                }
             }
             if showOther.contains(q.question) {
-                TextField("Your answer", text: Binding(get: { other[q.question, default: ""] }, set: { other[q.question] = $0 }), axis: .vertical)
+                Group {
+                    if q.isSecret {
+                        SecureField("Your answer", text: Binding(get: { other[q.question, default: ""] }, set: { other[q.question] = $0 }))
+                    } else {
+                        TextField("Your answer", text: Binding(get: { other[q.question, default: ""] }, set: { other[q.question] = $0 }), axis: .vertical)
+                    }
+                }
                     .lineLimit(1...4)
                     .textFieldStyle(.plain)
                     .font(CDS.body)
@@ -248,12 +288,6 @@ struct QuestionSheet: View {
                 card.padding()
             }
             .background(CDS.surface0)
-            .safeAreaInset(edge: .bottom) {
-                card.actionBar
-                    .padding()
-                    .background(CDS.surface0)
-                    .overlay(alignment: .top) { Divider().overlay(CDS.border) }
-            }
             .navigationTitle("Question")
             .inlineNavigationTitle()
             .navigationBarBackground(CDS.surface0)
