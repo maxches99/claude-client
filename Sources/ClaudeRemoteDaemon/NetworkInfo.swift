@@ -30,7 +30,7 @@ public enum NetworkInfo {
             defer { ptr = p.pointee.ifa_next }
             guard let addr = p.pointee.ifa_addr, Int32(addr.pointee.sa_family) == AF_INET else { continue }
             let flags = Int32(p.pointee.ifa_flags)
-            guard flags & IFF_UP != 0, flags & IFF_LOOPBACK == 0 else { continue }
+            guard flags & Int32(IFF_UP) != 0, flags & Int32(IFF_LOOPBACK) == 0 else { continue }
             var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
             guard getnameinfo(addr, socklen_t(MemoryLayout<sockaddr_in>.size), &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST) == 0 else { continue }
             let name = String(cString: p.pointee.ifa_name)

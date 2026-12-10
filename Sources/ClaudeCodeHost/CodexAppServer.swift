@@ -233,7 +233,11 @@ public final class CodexAppServer: @unchecked Sendable {
 
     /// A TCP connect probe: something is listening on 127.0.0.1:port.
     static func portIsOpen(_ port: UInt16) -> Bool {
+        #if canImport(Glibc)
+        let sock = socket(AF_INET, Int32(SOCK_STREAM.rawValue), 0)
+        #else
         let sock = socket(AF_INET, SOCK_STREAM, 0)
+        #endif
         guard sock >= 0 else { return false }
         defer { close(sock) }
         var addr = sockaddr_in()
