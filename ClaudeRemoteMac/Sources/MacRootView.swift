@@ -107,6 +107,8 @@ struct MacRootView: View {
     @ViewBuilder private func sheetContent(_ sheet: MacUI.Sheet) -> some View {
         switch sheet {
         case .newSession: NewSessionView(initialCwd: nil)
+        case .newChat: NewChatView()
+        case .newCodexChat: NewChatView(initialAgent: .codex)
         case .addHost: PairingView()
         case .inbox: ApprovalsInboxView()
         case .tasks: TasksView()
@@ -137,7 +139,7 @@ struct MacRootView: View {
             }
             HStack(spacing: 10) {
                 if model.tab == .chats {
-                    Button("New chat") { model.startChat(.claude) }
+                    Button("New chat") { ui.sheet = .newChat }
                 } else {
                     Button("New session") { ui.sheet = .newSession }
                 }

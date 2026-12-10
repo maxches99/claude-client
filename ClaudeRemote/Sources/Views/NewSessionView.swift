@@ -280,3 +280,89 @@ extension CodexApprovalPolicy {
         }
     }
 }
+
+/// Choose the agent and model before opening a tool-less chat.
+struct NewChatView: View {
+    var initialAgent: AgentKind? = nil
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var agent: AgentKind = .claude
+    @State private var codexModel = ""
+    @State private var codexEffort = ""
+    @State private var claudeModel = ""
+
+    private var selectedCodexModel: ModelOption? { model.codexModels.first { $0.id == codexModel } }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Agent") {
+                    if model.hasBothAgents {
+                        Picker("Agent", selection: $agent) {
+                            Text("Claude").tag(AgentKind.claude)
+                            Text("Codex").tag(AgentKind.codex)
+                        }
+                        .pickerStyle(.segmented)
+                    } else {
+                        LabeledContent("Agent", value: agent.label)
+                    }
+                    if !model.hasCodex {
+                        Text("Codex is not available on this host.").font(.footnote).foregroundStyle(CDS.textSecondary)
+                    }
+                }
+                Section("Model") {
+                    if agent == .codex {
+                        Picker("Model", selection: $codexModel) {
+                            Text("Codex default").tag("")
+                            ForEach(model.codexModels) { option in Text(option.label).tag(option.id) }
+                        }
+                        if model.codexModels.isEmpty {
+                            Button("Load Codex models") { model.requestCodexModels() }
+                            Text("You can start with the Codex default while models load.")
+                                .font(.footnote).foregroundStyle(CDS.textSecondary)
+                        }
+                        if let option = selectedCodexModel, !option.efforts.isEmpty {
+                            Picker("Reasoning", selection: $codexEffort) {
+                                Text("Default").tag("")
+                                ForEach(option.efforts, id: \.self) { Text($0.capitalized).tag($0) }
+                            }
+                        }
+                    } else {
+                        Picker("Model", selection: $claudeModel) {
+                            Text("Claude default").tag("")
+                            ForEach(NewSessionView.models, id: \.id) { option in Text(option.label).tag(option.id) }
+                        }
+                    }
+                }
+                Section {
+                    Text("A quick chat has no project or tools.").font(.footnote).foregroundStyle(CDS.textSecondary)
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(CDS.surface0)
+            .navigationTitle("New chat")
+            .inlineNavigationTitle()
+            .navigationBarBackground(CDS.surface0)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Start") {
+                        model.rememberAgent(agent)
+                        let selected = agent == .codex ? codexModel : claudeModel
+                        model.create(.chat(agent: agent, model: selected.isEmpty ? nil : selected,
+                                           effort: agent == .codex && !codexEffort.isEmpty ? codexEffort : nil))
+                        dismiss()
+                    }
+                    .disabled(!model.isConnected || (agent == .codex && !model.hasCodex) || (agent == .claude && !model.hasClaude))
+                }
+            }
+            .onAppear {
+                agent = model.resolvedAgent(initialAgent ?? model.defaultAgent)
+                if model.hasCodex && model.codexModels.isEmpty { model.requestCodexModels() }
+            }
+            .onChange(of: codexModel) { _, _ in
+                if let option = selectedCodexModel, !option.efforts.contains(codexEffort) { codexEffort = "" }
+            }
+        }
+    }
+}

@@ -53,7 +53,7 @@ struct MacQuickOpen: View {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         var actions: [Item] = [
             Item(id: "new-session", icon: "plus", title: "New session") { ui.tab(.sessions); ui.sheet = .newSession },
-            Item(id: "new-chat", icon: "bubble.left", title: "New chat") { ui.tab(.chats); model.startChat(model.defaultAgent) },
+            Item(id: "new-chat", icon: "bubble.left", title: "New chat") { ui.tab(.chats); ui.sheet = .newChat },
             Item(id: "inbox", icon: "tray.full", title: "Approvals inbox") { ui.sheet = .inbox },
             Item(id: "terminal", icon: "apple.terminal", title: ui.showTerminal ? "Hide terminal" : "Show terminal") { ui.showTerminal.toggle() },
             Item(id: "refresh", icon: "arrow.clockwise", title: "Refresh") { model.refresh() },
