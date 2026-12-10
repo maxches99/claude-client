@@ -21,6 +21,9 @@ public enum AskUserQuestion {
         public var header: String
         public var options: [Option]
         public var multiSelect: Bool
+        public var isSecret: Bool = false
+        public var required: Bool = true
+        public var schema: JSONValue?
         public var id: String { question }
         public init(question: String, header: String = "", options: [Option] = [], multiSelect: Bool = false) {
             self.question = question
@@ -38,7 +41,11 @@ public enum AskUserQuestion {
                 guard let label = o["label"]?.string, !label.isEmpty else { return nil }
                 return Option(label: label, description: o["description"]?.string ?? "")
             }
-            return Question(question: text, header: q["header"]?.string ?? "", options: options, multiSelect: q["multiSelect"]?.bool ?? false)
+            var question = Question(question: text, header: q["header"]?.string ?? "", options: options, multiSelect: q["multiSelect"]?.bool ?? false)
+            question.isSecret = q["isSecret"]?.bool ?? false
+            question.required = q["required"]?.bool ?? true
+            question.schema = q["schema"]
+            return question
         }
     }
 
@@ -46,6 +53,40 @@ public enum AskUserQuestion {
     public static func heading(in input: JSONValue) -> String? {
         let h = input["heading"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return h.isEmpty ? nil : h
+    }
+
+    /// Validates an MCP field before submitting it to the host.
+    public static func valid(_ values: [String], for question: Question) -> Bool {
+        if values.isEmpty { return !question.required }
+        guard let schema = question.schema else { return true }
+        switch schema["type"]?.string {
+        case "boolean": return values.count == 1 && ["true", "false"].contains(values[0])
+        case "integer", "number":
+            guard values.count == 1, let value = Double(values[0]), value.isFinite else { return false }
+            if schema["type"]?.string == "integer", value.rounded() != value { return false }
+            if let min = schema["minimum"]?.double, value < min { return false }
+            if let max = schema["maximum"]?.double, value > max { return false }
+            return true
+        case "array":
+            if let min = schema["minItems"]?.int, values.count < min { return false }
+            if let max = schema["maxItems"]?.int, values.count > max { return false }
+            return Set(values).count == values.count
+        case "string":
+            guard values.count == 1 else { return false }
+            let s = values[0]
+            if let min = schema["minLength"]?.int, s.count < min { return false }
+            if let max = schema["maxLength"]?.int, s.count > max { return false }
+            switch schema["format"]?.string {
+            case "uri": guard let url = URL(string: s), url.scheme != nil else { return false }
+            case "email": guard s.contains("@"), !s.contains(" ") else { return false }
+            case "date": guard s.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil else { return false }
+            case "date-time": guard ISO8601DateFormatter().date(from: s) != nil else { return false }
+            case nil: break
+            default: return false
+            }
+            return true
+        default: return false
+        }
     }
 
     /// Builds the `updatedInput` that answers the questions: the original input plus
@@ -59,6 +100,9 @@ public enum AskUserQuestion {
             answerFields[question] = .string(picked.joined(separator: ", "))
         }
         fields["answers"] = .object(answerFields)
+        if input["codexMcpForm"]?.bool == true {
+            fields["answerLists"] = .object(answers.mapValues { .array($0.map { .string($0) }) })
+        }
         let annotations = notes.compactMapValues { note -> JSONValue? in
             let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
             return trimmed.isEmpty ? nil : .object(["notes": .string(trimmed)])

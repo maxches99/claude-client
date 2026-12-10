@@ -13,6 +13,7 @@ struct SessionListView: View {
     @State private var showAddMac = false
     @State private var confirmForget = false
     @State private var search = ""
+    @AppStorage("ccremote.sessionAgentFilter") private var agentFilter = "all"
     @State private var collapsedProjects: Set<String> = []
     @State private var newSessionCwd: String?
     @State private var showArchived = false
@@ -64,10 +65,14 @@ struct SessionListView: View {
         let base: [MacSession] = unified
             ? model.allSessions(kind: wanted)
             : model.sessions.filter { $0.kind == wanted }.map { MacSession(macId: model.activeMacId ?? "", session: $0) }
-        let scoped = base.filter { showArchived || !model.archivedSessions.contains($0.session.id) }
+        let scoped = base.filter { (showArchived || !model.archivedSessions.contains($0.session.id)) && matchesAgent($0.session.agent) }
         let q = search.trimmingCharacters(in: .whitespaces).lowercased()
         guard !q.isEmpty else { return scoped }
         return scoped.filter { $0.session.title.lowercased().contains(q) || $0.session.projectName.lowercased().contains(q) }
+    }
+
+    private func matchesAgent(_ agent: AgentKind) -> Bool {
+        agentFilter == "all" || agentFilter == agent.rawValue
     }
 
     private var pinned: [MacSession] { filtered.filter { model.pinnedSessions.contains($0.session.id) } }
@@ -94,7 +99,10 @@ struct SessionListView: View {
                     HStack(spacing: 6) { ProgressView().controlSize(.mini); Text("Searching transcripts…").font(CDS.caption).foregroundStyle(CDS.textMuted) }
                         .listRowBackground(CDS.surface0)
                 } else if let result, result.query == q {
-                    let hits = result.hits.filter { hit in (model.summary(for: hit.sessionId)?.kind ?? .agent) == wanted }
+                    let hits = result.hits.filter { hit in
+                        let summary = model.summary(for: hit.sessionId)
+                        return (summary?.kind ?? .agent) == wanted && (agentFilter == "all" || summary.map { matchesAgent($0.agent) } == true)
+                    }
                     if hits.isEmpty {
                         Text("No transcript mentions it.").font(CDS.caption).foregroundStyle(CDS.textMuted).listRowBackground(CDS.surface0)
                     }
@@ -209,7 +217,7 @@ struct SessionListView: View {
             .refreshable { model.refresh() }
             .overlay {
                 if filtered.isEmpty, model.isConnected {
-                    Text(isChats ? (model.supportsChats ? "No chats yet" : "Update the Mac app to use chats") : "No sessions yet")
+                    Text(agentFilter != "all" ? "No matching sessions" : (isChats ? (model.supportsChats ? "No chats yet" : "Update the Mac app to use chats") : "No sessions yet"))
                         .font(CDS.body).foregroundStyle(CDS.textMuted)
                         .multilineTextAlignment(.center).padding(.horizontal, 32)
                 }
@@ -232,6 +240,11 @@ struct SessionListView: View {
             }
             ToolbarItem(placement: .trailingBar) {
                 Menu {
+                    Picker("Agent filter", selection: $agentFilter) {
+                        Text("All agents").tag("all")
+                        ForEach(AgentKind.allCases, id: \.self) { agent in Text(agent.label).tag(agent.rawValue) }
+                    }
+                    Divider()
                     Button("Approvals inbox", systemImage: "tray.full") { showInbox = true }
                     if !isChats {
                         Button("Fan-out…", systemImage: "arrow.triangle.branch") { showFanOut = true }
@@ -349,8 +362,8 @@ struct SessionListView: View {
         Group {
             if model.hasBothAgents {
                 Menu {
-                    Button("Chat with Claude") { model.startChat(.claude) }
-                    Button("Chat with Codex") { model.startChat(.codex) }
+                    Button("Chat with Claude") { model.rememberAgent(.claude); model.startChat(.claude) }
+                    Button("Chat with Codex") { model.rememberAgent(.codex); model.startChat(.codex) }
                 } label: {
                     newRowLabel("New chat", systemImage: "bubble.left.and.bubble.right")
                 }

@@ -22,6 +22,7 @@ struct FanOutTarget: Codable, Equatable, Hashable, Identifiable {
         switch agent {
         case .claude: return NewSessionView.models.first { $0.id == model }?.label ?? model ?? "Claude"
         case .codex: return model.map { "Codex · \($0)" } ?? "Codex"
+        case .zcode: return "ZCode"
         }
     }
 }
@@ -119,6 +120,9 @@ extension AppModel {
                     case .codex:
                         options = NewSessionOptions(cwd: target.cwd, model: target.model, permissionMode: CodexApprovalPolicy.onRequest.rawValue,
                                                     agent: .codex, sandbox: CodexSandboxMode.workspaceWrite.rawValue)
+                    case .zcode:
+                        fanOut.update(run.id, target: target.id) { $0.error = "ZCode sessions are read-only" }
+                        continue
                     }
                     switch await createQuietly(options, onMac: macId) {
                     case .success(let sessionId):
@@ -191,6 +195,7 @@ extension AppModel {
         switch agent {
         case .claude: return host?.claudeInstalled ?? true
         case .codex: return host?.codex != nil
+        case .zcode: return false
         }
     }
 

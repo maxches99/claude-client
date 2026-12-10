@@ -438,7 +438,7 @@ struct TaskEditor: View {
                     }
                     if model.hasBothAgents {
                         Picker("Agent", selection: $agent) {
-                            ForEach(AgentKind.allCases, id: \.self) { Text($0.label).tag($0) }
+                            ForEach([AgentKind.claude, .codex], id: \.self) { Text($0.label).tag($0) }
                         }
                         .pickerStyle(.segmented)
                     }

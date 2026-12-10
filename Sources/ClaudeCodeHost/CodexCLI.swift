@@ -20,6 +20,7 @@ public struct CodexCLI: Sendable {
         var candidates = [home + "/.local/bin/codex", "/opt/homebrew/bin/codex", "/usr/local/bin/codex", home + "/.npm-global/bin/codex"]
         for app in ["/Applications/Codex.app", home + "/Applications/Codex.app", "/Applications/ChatGPT.app", home + "/Applications/ChatGPT.app"] {
             candidates.append(app + "/Contents/Resources/codex")
+            candidates.append(app + "/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex")
         }
         return candidates.first(where: fm.isExecutableFile(atPath:)).map(CodexCLI.init(path:))
     }
